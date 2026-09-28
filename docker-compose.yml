@@ -1,0 +1,35 @@
+# VPS deployment: bot + Caddy (automatic HTTPS). See docs/DEPLOY.md.
+#   1. cp .env.example .env  and set ANTHROPIC_API_KEY, TEAM_*, DOMAIN
+#   2. docker compose up -d --build
+services:
+  bot:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      - DB_PATH=/srv/data/vera.db
+    volumes:
+      - ./data:/srv/data
+    ports:
+      - "127.0.0.1:8080:8080"   # local-only; Caddy is the public entry point
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "5" }
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [bot]
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      - DOMAIN=${DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data: {}
+  caddy_config: {}

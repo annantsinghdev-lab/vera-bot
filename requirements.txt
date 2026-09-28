@@ -1,0 +1,5 @@
+fastapi>=0.110
+uvicorn[standard]>=0.29
+# The core engine uses only the Python standard library (LLM calls go through urllib),
+# so the bot also runs without these via: python -m app.server_stdlib
+pytest>=8.0  # optional; the suite is stdlib unittest and runs with `python -m unittest` too

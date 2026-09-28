@@ -1,0 +1,13 @@
+.env
+.venv
+.git
+__pycache__
+data
+out
+expanded
+tests
+docs
+scripts
+magicpin-ai-challenge
+.vscode
+.claude

@@ -1,0 +1,39 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Vera: FastAPI (uvicorn)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "uvicorn",
+      "args": ["app.main:app", "--host", "0.0.0.0", "--port", "8080", "--workers", "1"],
+      "envFile": "${workspaceFolder}/.env",
+      "justMyCode": true
+    },
+    {
+      "name": "Vera: stdlib server",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "app.server_stdlib",
+      "args": ["--port", "8080"],
+      "envFile": "${workspaceFolder}/.env"
+    },
+    {
+      "name": "Vera: simulate (mini-judge)",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/scripts/simulate.py",
+      "env": { "DB_PATH": "" },
+      "envFile": "${workspaceFolder}/.env",
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "Vera: tests",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "unittest",
+      "args": ["discover", "-s", "tests", "-t", ".", "-v"],
+      "env": { "LLM_DISABLED": "1", "DB_PATH": "" }
+    }
+  ]
+}
