@@ -54,8 +54,11 @@ GROQ_OPENAI_URL = "https://api.groq.com/openai/v1"
 
 
 def _json_dict(name: str) -> dict:
+    raw = (os.environ.get(name) or "").strip()
+    if raw[:1] in ("'", '"') and raw[-1:] == raw[:1] and len(raw) >= 2:  # hosts may keep .env quotes literally
+        raw = raw[1:-1]
     try:
-        val = json.loads(os.environ.get(name) or "{}")
+        val = json.loads(raw or "{}")
     except json.JSONDecodeError:
         return {}
     return val if isinstance(val, dict) else {}
