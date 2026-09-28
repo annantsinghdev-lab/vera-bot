@@ -72,6 +72,19 @@ def short_day(label: str) -> str:
     return label.split(" ", 1)[0] if label else label
 
 
+def anchor_now(now: datetime, expires: datetime | None) -> datetime:
+    """Reference time for composing a trigger's message.
+
+    The judge lists a trigger in available_triggers when it considers it active. If the
+    request clock is already past the trigger's expiry (e.g. judge_simulator.py sends the
+    wall clock while the dataset lives in April 2026), we compose as of just before expiry,
+    so countdowns and "tonight"/"tomorrow" wording stay coherent instead of negative.
+    """
+    if expires is not None and now >= expires:
+        return expires - timedelta(minutes=1)
+    return now
+
+
 def date_key(dt: datetime) -> str:
     """Day-granularity key used for cache hashing (precompose and tick share it)."""
     return ist_date(dt).isoformat()

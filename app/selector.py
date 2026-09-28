@@ -29,8 +29,8 @@ class Selector:
         if bundle is None:
             return None, why
         trg = bundle.trigger
-        if trg["expires_dt"] and trg["expires_dt"] < now:
-            return None, "expired"
+        # Expiry is NOT a skip reason: the judge's available_triggers defines "active now"
+        # (see timeutil.anchor_now for how an already-expired clock is handled).
         if self.state.suppressed(trg["suppression_key"]) or self.state.trigger_done(trg["id"]):
             return None, "already_sent"
         if self.state.blocked(merchant_id=trg["merchant_id"], customer_id=None, now=now):
@@ -51,7 +51,8 @@ class Selector:
             return None, "merchant_conversation_waiting"
         return bundle, "ok"
 
-    def select(self, trigger_ids: list[str], now: datetime, limit: int) -> tuple[list[Bundle], dict[str, str]]:
+    def select(self, trigger_ids: list[str], now: datetime, limit: int,
+               per_audience: int = 3) -> tuple[list[Bundle], dict[str, str]]:
         skipped: dict[str, str] = {}
         cands: list[Candidate] = []
         for tid in dict.fromkeys(str(t) for t in trigger_ids or []):
@@ -65,17 +66,18 @@ class Selector:
         cands.sort(key=lambda c: c.rank)
 
         picked: list[Bundle] = []
-        seen_audience: set[str] = set()
+        per: dict[str, int] = {}
         for c in cands:
             trg = c.bundle.trigger
-            # one merchant-facing message per merchant per tick; one per customer for customer-facing
+            # cap messages per merchant (merchant-facing) / per customer (customer-facing) in one tick;
+            # highest-urgency triggers win the slots
             audience = f"cust:{trg['customer_id']}" if c.bundle.customer is not None else f"merch:{trg['merchant_id']}"
-            if audience in seen_audience:
-                skipped[trg["id"]] = "one_per_audience_per_tick"
+            if per.get(audience, 0) >= per_audience:
+                skipped[trg["id"]] = "audience_cap_per_tick"
                 continue
             if len(picked) >= limit:
                 skipped[trg["id"]] = "tick_action_cap"
                 continue
-            seen_audience.add(audience)
+            per[audience] = per.get(audience, 0) + 1
             picked.append(c.bundle)
         return picked, skipped

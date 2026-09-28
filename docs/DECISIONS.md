@@ -2,6 +2,17 @@
 
 Newest first. Record anything a future reader would otherwise have to rediscover.
 
+- **2026-09-28 — Time anchoring (`timeutil.anchor_now`).** Expiry is no longer a skip reason: a trigger the
+  judge lists in `available_triggers` is active by definition. If the request clock is past the trigger's
+  `expires_at` (the official simulator sends the wall clock), the message is composed as of one minute before
+  expiry, so countdowns stay positive and "tonight" stays true. Before this, the simulator's full evaluation
+  scored zero messages.
+- **Auto-reply streak spans conversations** (per merchant/customer), because the simulator sends each
+  auto-reply on a new conversation_id. Any real reply resets it.
+- **After a commit, LLM replies containing qualifying phrases are discarded** in favour of the deterministic
+  deliverable (the simulator fails "would you / do you / what if / how about").
+- **Placeholder payloads** from the generator are stripped; templates fall back to real merchant data.
+
 - **2026-09-28 — Core engine is stdlib-only.** LLM calls use urllib in a worker thread; FastAPI is only
   the HTTP adapter. `app/server_stdlib.py` serves the same service with zero dependencies (used by the
   HTTP end-to-end test and as an emergency fallback server).
@@ -15,7 +26,7 @@ Newest first. Record anything a future reader would otherwise have to rediscover
   regional mixes (`ta-en`, `te-en`, `kn-en`) → simple English.
 - **Only triggers in `available_triggers` are considered** at tick time (the judge's definition of
   "active now"). Precompose covers any stored trigger so the LLM work is ready early.
-- **One message per audience per tick** (merchant for merchant-facing, customer for customer-facing).
+- **Up to 3 messages per audience per tick** (`MAX_PER_AUDIENCE_PER_TICK`). Was 1; the official simulator batches 5 triggers per tick and never re-offers a skipped one, and the FAQ allows one action per conversation.
 - **Merchant with a conversation in `waiting` state** receives no new proactive message until the wait expires.
 - **Opt-out / hostile → 30-day block** on proactive messages to that merchant/customer.
 - **Consent (lenient):** send customer-facing only if opted in, reminders not disabled, and a channel exists.

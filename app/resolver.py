@@ -104,6 +104,10 @@ def find_digest_item(category: dict, trigger: dict) -> dict | None:
         matches = [d for d in digest if str(d.get("kind", "")).lower() in wanted]
         if matches:
             return matches[-1]
+        if trigger.get("kind") == "research_digest" and digest:
+            # category has no 'research' item this week: use the most knowledge-like one
+            rank = {"tech": 0, "trend": 1, "compliance": 2, "seasonal": 3}
+            return sorted(digest, key=lambda d: rank.get(str(d.get("kind", "")).lower(), 9))[0]
     # Kind-specific soft match for merchant-facing triggers (e.g. IPL trigger -> IPL digest item).
     # Customer-facing messages never get a merchant-trade digest item attached.
     if trigger.get("scope") == "customer":

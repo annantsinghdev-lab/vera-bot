@@ -22,7 +22,7 @@ sys.path.insert(0, str(ROOT))
 from app.config import load_settings  # noqa: E402
 from app.facts import build_fact_sheet  # noqa: E402
 from app.service import VeraService  # noqa: E402
-from app.timeutil import parse_iso  # noqa: E402
+from app.timeutil import anchor_now, parse_iso  # noqa: E402
 from app.validator import validate  # noqa: E402
 from scripts.load_dataset import iter_contexts  # noqa: E402
 
@@ -41,7 +41,7 @@ async def build(data: Path, now_iso: str) -> str:
         if bundle is None:
             lines += [f"## {tid}", f"**Skipped:** {why}", ""]
             continue
-        fs = build_fact_sheet(bundle, now)
+        fs = build_fact_sheet(bundle, anchor_now(now, bundle.trigger['expires_dt']))
         comp = await svc.composer.compose(fs, time.monotonic() + 20)
         hard, soft = validate(comp["body"], fs, expect_salutation=bundle.customer is None)
         lines += [f"## {tid} · {bundle.trigger['kind']} · {bundle.send_as}",

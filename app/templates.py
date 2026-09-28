@@ -230,28 +230,48 @@ def _dip_causes(f: F) -> list[tuple[str, str]]:
 
 
 def t_perf_dip(f: F) -> dict:
-    metric = humanize_token(f.T.get("metric", "calls"))
-    delta = _abs_pct(f.R.get("delta"))
-    lines = [f"{f.sal}, your {metric} are down {delta} {_window(f.T.get('window'))}"
-             + (f" (baseline {f.T['vs_baseline']})" if f.T.get("vs_baseline") else "") + "."]
+    weakest = f.D.get("weakest_7d") or {}
+    metric = humanize_token(f.T.get("metric") or weakest.get("metric") or "calls")
+    delta = _abs_pct(f.R.get("delta") or weakest.get("delta"))
+    window = _window(f.T.get("window") or "7d")
+    if delta:
+        lines = [f"{f.sal}, your {metric} are down {delta} {window}"
+                 + (f" (baseline {f.T['vs_baseline']})" if f.T.get("vs_baseline") else "") + "."]
+    elif f.D.get("ctr_vs_peer") and "(below)" in f.D["ctr_vs_peer"]:
+        lines = [f"{f.sal}, your listing is converting below the category: {f.D['ctr_vs_peer']}."]
+    else:
+        perf = f.M.get("performance_30d") or {}
+        if perf.get("views") and perf.get("calls") is not None:
+            lines = [f"{f.sal}, quick performance check: {perf['views']:,} profile views turned into {perf['calls']} calls "
+                     "in the last 30 days — there's room to convert more of that traffic."]
+        else:
+            lines = [f"{f.sal}, quick performance check on {f.name} this week."]
     causes = _dip_causes(f)[:2]
+    if not causes and not f.M.get("active_offers") and f.catalog_service():
+        causes = [("there's no live offer on your listing", f"put '{f.catalog_service()}' live on your listing")]
+    if not causes and f.D.get("ctr_vs_peer") and delta:
+        causes = [(f.D["ctr_vs_peer"], "refresh your photos and description to lift CTR")]
     if causes:
         lines.append("Likely reasons: " + join_human([c[0] for c in causes]) + ".")
     fix = causes[0][1] if causes else "refresh your listing with a live offer and new posts"
     lines.append(_pick(f, f"Want me to {fix} for you today?", f"Main aaj hi {fix} kar doon? Bas YES bhej dijiye."))
     return _result(" ".join(lines), "binary_yes_no",
-                   f"Performance dip on {metric} ({delta}); diagnosis from the merchant's own signals; one fix, "
-                   "one yes/no.", fix)
+                   f"Performance dip on {metric}{' (' + delta + ')' if delta else ''}; diagnosis from the merchant's own "
+                   "signals and peer benchmark; one fix, one yes/no.", fix)
 
 
 def t_perf_spike(f: F) -> dict:
-    metric = humanize_token(f.T.get("metric", "calls"))
-    delta = f.R.get("delta", "")
+    strongest = f.D.get("strongest_7d") or {}
+    metric = humanize_token(f.T.get("metric") or strongest.get("metric") or "calls")
+    delta = (f.R.get("delta") or strongest.get("delta") or "").lstrip("+")
     driver = f.R.get("likely_driver_readable") or (humanize_token(f.T["likely_driver"]) if f.T.get("likely_driver") else None)
-    lines = [f"{f.sal}, nice — {metric} are up {delta.lstrip('+')} {_window(f.T.get('window'))}"
-             + (f" (baseline {f.T['vs_baseline']})" if f.T.get("vs_baseline") else "") + "."]
+    head = (f"{f.sal}, nice — {metric} are up {delta} {_window(f.T.get('window') or '7d')}" if delta
+            else f"{f.sal}, nice — {metric} are climbing {_window(f.T.get('window') or '7d')}")
+    lines = [head + (f" (baseline {f.T['vs_baseline']})" if f.T.get("vs_baseline") else "") + "."]
     if driver:
         lines.append(f"The likely driver is your {driver}.")
+    elif f.D.get("ctr_vs_peer") and "above" in f.D["ctr_vs_peer"]:
+        lines.append(f"And you're converting well: {f.D['ctr_vs_peer']}.")
     lines.append(_pick(f, "Want me to line up two more posts in the same style while it's working?",
                        "Isi style mein 2 aur posts ready kar doon jab tak momentum hai?"))
     return _result(" ".join(lines), "binary_yes_no",
@@ -284,22 +304,39 @@ def t_seasonal_dip(f: F) -> dict:
 def t_milestone(f: F) -> dict:
     metric = humanize_token(f.T.get("metric", "reviews")).replace("review count", "Google reviews")
     now_v, target, gap = f.T.get("value_now"), f.T.get("milestone_value"), f.D.get("milestone_gap")
-    lines = [f"{f.sal}, you're at {now_v} {metric}" + (f" — just {gap} short of {target}." if gap else ".")]
+    perf = f.M.get("performance_30d") or {}
+    if now_v is not None:
+        lines = [f"{f.sal}, you're at {now_v} {metric}" + (f" — just {gap} short of {target}." if gap else ".")]
+    elif perf.get("views"):
+        lines = [f"{f.sal}, {f.name} crossed {perf['views']:,} profile views in the last 30 days"
+                 + (f", with {perf['calls']} calls." if perf.get("calls") else ".")]
+    else:
+        lines = [f"{f.sal}, {f.name} just hit a new milestone on Google."]
     pos = f.positive_theme()
     if pos:
         lines.append(f"Guests keep praising your {pos['theme']} ({pos.get('count_30d')} mentions this month), so the asks will land.")
     lines.append(_pick(f, "Want me to draft a short review request you can send to regulars this week?",
                        "Regulars ke liye ek chhota review request message draft kar doon?"))
     return _result(" ".join(lines), "binary_yes_no",
-                   "Milestone within reach; goal-gradient lever with the exact gap; ready-to-send ask.",
+                   "Milestone moment framed with the merchant's real numbers; goal-gradient lever; ready-to-send ask.",
                    "draft a review request for regulars")
 
 
 def t_review_theme(f: F) -> dict:
-    theme = f.R.get("theme_readable") or humanize_token(f.T.get("theme", "a recurring issue"))
+    theme = f.R.get("theme_readable") or (humanize_token(f.T["theme"]) if f.T.get("theme") else None)
     n, trend, quote = f.T.get("occurrences_30d"), f.T.get("trend"), f.T.get("common_quote")
-    lines = [f"{f.sal}, {n} reviews in the last 30 days mention {theme}" + (f", and it's {trend}" if trend else "")
-             + (f" — one says “{quote}”." if quote else ".")]
+    if not theme:  # no theme in the payload: fall back to the merchant's own negative review theme
+        neg = next((r for r in f.M.get("review_themes") or [] if r.get("sentiment") == "neg"), None)
+        if neg:
+            theme, n, quote = neg["theme"], neg.get("count_30d"), neg.get("quote")
+    if not theme:
+        lines = [f"{f.sal}, a quick one on your Google reviews — what's the one thing customers praise most at {f.name}?",
+                 "Tell me and I'll turn it into a ready reply template so every new review gets a warm, personal answer."]
+        return _result(" ".join(lines), "open_ended",
+                       "Review trigger without a specific theme: asks the merchant (low effort) and offers a reusable reply template.",
+                       "draft a review reply template")
+    lines = [f"{f.sal}, " + (f"{n} reviews in the last 30 days mention {theme}" if n else f"recent reviews mention {theme}")
+             + (f", and it's {trend}" if trend else "") + (f" — one says “{quote}”." if quote else ".")]
     pos = f.positive_theme()
     if pos:
         lines.append(f"The good news: {pos['theme']} still earns praise ({pos.get('count_30d')} mentions).")
@@ -312,21 +349,32 @@ def t_review_theme(f: F) -> dict:
 
 
 def t_renewal(f: F) -> dict:
-    days, plan = f.T.get("days_remaining"), f.T.get("plan") or (f.M.get("subscription") or {}).get("plan")
+    sub = f.M.get("subscription") or {}
+    days = f.T.get("days_remaining", sub.get("days_remaining"))
+    plan = f.T.get("plan") or sub.get("plan") or "current"
     amt = f.T.get("renewal_amount")
-    lines = [f"{f.sal}, your {plan} plan renews in {days} days" + (f" (₹{amt:,})" if isinstance(amt, int) else "") + "."]
+    status = str(sub.get("status", "")).lower()
+    if status == "expired" and sub.get("days_since_expiry"):
+        head = f"{f.sal}, your {plan} plan expired {sub['days_since_expiry']} days ago"
+    elif status == "trial" or plan.lower() == "trial":
+        head = f"{f.sal}, your trial ends in {days} days" if days else f"{f.sal}, your trial is ending soon"
+    else:
+        head = f"{f.sal}, your {plan} plan renews in {days} days" if days else f"{f.sal}, your {plan} plan is up for renewal"
+    lines = [head + (f" (₹{amt:,})" if isinstance(amt, int) else "") + "."]
     v = f.D.get("value_last_30d") or {}
     parts = [f"{v[k]:,} {lbl}" for k, lbl in (("views", "profile views"), ("calls", "calls"), ("leads", "leads"))
-             if isinstance(v.get(k), int)]
+             if isinstance(v.get(k), int) and v.get(k)]
     if parts:
-        lines.append(f"Over the last 30 days it brought {join_human(parts)}.")
+        lines.append(f"Over the last 30 days your listing brought {join_human(parts)}.")
     calls_change = (f.M.get("change_7d") or {}).get("calls")
     if calls_change and calls_change.startswith("-"):
         lines.append(f"Calls are already down {calls_change.lstrip('-')} this week, so a gap now would hurt more.")
-    lines.append(_pick(f, "Shall I renew it on the same plan so nothing pauses? Reply YES.",
-                       "Same plan pe renew kar doon taaki kuch ruke nahi? YES reply kar dijiye."))
+    ask = ("Shall I restart it so your listing gets back to work? Reply YES." if status == "expired" else
+           "Shall I move you to the full plan so nothing pauses? Reply YES." if status == "trial" or plan.lower() == "trial" else
+           "Shall I renew it on the same plan so nothing pauses? Reply YES.")
+    lines.append(ask)
     return _result(" ".join(lines), "binary_yes_no",
-                   "Renewal due with value recap from the merchant's own 30-day numbers; loss aversion; one yes.",
+                   "Subscription moment with value recap from the merchant's own 30-day numbers; loss aversion; one yes.",
                    "renew on the same plan")
 
 
@@ -386,15 +434,27 @@ def t_gbp_unverified(f: F) -> dict:
 
 
 def t_festival(f: F) -> dict:
-    fest = f.T.get("festival") or "The festival"
+    fest = f.T.get("festival")
     days, label = f.D.get("days_until_event"), f.R.get("date_label")
-    lines = [f"{f.sal}, {fest} is {days} days away" + (f" ({label})" if label else "") + "." if isinstance(days, int)
+    offer = f.active_offer() or f.catalog_service()
+    if not fest:  # no festival named: use the category calendar's next season instead of inventing one
+        nxt = (f.C.get("seasonal_next") or f.C.get("seasonal_now") or [None])[0]
+        if not nxt:
+            return t_generic(f)
+        rng, note = nxt.split(": ", 1)
+        lines = [f"{f.sal}, next up on your category calendar ({rng}): {note}."]
+        if offer:
+            lines.append(f"A '{offer}' package set up early would catch it.")
+        lines.append("Want me to draft the seasonal post now so it's ready to go live on time?")
+        return _result(" ".join(lines), "binary_yes_no",
+                       "Seasonal planning from the category calendar (no specific festival in the payload); early-prep ask.",
+                       "draft a seasonal post")
+    lines = [f"{f.sal}, {fest} is {days} days away" + (f" ({label})" if label else "") + "." if isinstance(days, int) and days >= 0
              else f"{f.sal}, {fest} is coming up."]
     beats = f.D.get("event_month_seasonal_beats") or []
     if beats:
         lines.append(("Early, but worth planning: " if isinstance(days, int) and days > 45 else "Category calendar: ")
                      + beats[0].split(": ", 1)[-1] + ".")
-    offer = f.active_offer()
     if offer:
         lines.append(f"Your '{offer}' could anchor a festive package.")
     lines.append(_pick(f, f"Want me to draft a {fest} package post now so it's ready well before the date?",
@@ -450,6 +510,20 @@ def t_category_seasonal(f: F) -> dict:
 
 def t_competitor(f: F) -> dict:
     comp, dist, their = f.T.get("competitor_name"), f.D.get("distance"), f.T.get("their_offer")
+    if not comp:  # no named competitor: never invent one — position against the peer benchmark instead
+        loc = f.M.get("locality") or "your area"
+        lines = [f"{f.sal}, quick competitive check for {loc}: " + (f"{f.D['ctr_vs_peer']}." if f.D.get("ctr_vs_peer")
+                                                                    else "listings around you are competing on offers.")]
+        svc = f.active_offer() or f.catalog_service()
+        pos = f.positive_theme()
+        if pos:
+            lines.append(f"Your edge is {pos['theme']} ({pos.get('count_30d')} positive mentions this month) — lead with it.")
+        elif svc:
+            lines.append(f"A clear service+price offer like '{svc}' is the fastest way to stand out in search.")
+        lines.append("Want me to draft a Google post that puts it front and centre?")
+        return _result(" ".join(lines), "binary_yes_no",
+                       "Competition trigger without a named competitor: positions on the merchant's own CTR vs peers and "
+                       "a concrete offer; no invented rival.", "draft a Google post")
     opened = f.R.get("opened_date_label")
     lines = [f"{f.sal}, {comp} opened" + (f" {dist} from you" if dist else " nearby") + (f" on {opened}" if opened else "")
              + (f", leading with '{their}'" if their else "") + "."]
@@ -626,7 +700,9 @@ def _greet(f: F, addressee: str | None) -> str:
 def c_recall(f: F) -> dict:
     name, addr, speak = _cust(f)
     emoji = f.dir.get("emoji_hint", "")
-    service = (f.R.get("service_due_readable") or humanize_token(f.T.get("service_due", "check-up")))
+    default_service = {"dentists": "routine check-up", "salons": "next appointment", "gyms": "next session",
+                       "pharmacies": "refill", "restaurants": "next visit"}.get(f.C.get("slug"), "next visit")
+    service = (f.R.get("service_due_readable") or (humanize_token(f.T["service_due"]) if f.T.get("service_due") else default_service))
     service = re.sub(r"^(\d+) month", r"\1-month", service)
     due = f.R.get("due_date_label")
     slots = f.D.get("slot_labels") or []
@@ -655,7 +731,7 @@ def c_recall(f: F) -> dict:
     else:
         lines = [f"{_greet(f, addr)}, {speak} here {emoji}".strip()]
         if months:
-            lines.append(f"It's been {months} months since your last visit.")
+            lines.append(f"It's been {months} months since your last {'session' if f.C.get('slug') == 'gyms' else 'visit'}.")
         lines.append(f"Your {service} is due" + (f" ({due})." if due else "."))
         if slots:
             lines.append(f"We've kept {'two slots' if len(slots) == 2 else 'a slot' if len(slots) == 1 else 'slots'} for you: {join_human(slots, 'or')}.")
@@ -687,8 +763,9 @@ def c_refill(f: F) -> dict:
     loc = f.M.get("locality")
     if f.lang in ("hindi_roman", "hinglish"):
         lines = [f"Namaste — {f.name}" + (f", {loc}" if loc else "") + " se."]
-        lines.append(f"{person} ki {len(mols)} regular dawaiyan ({join_human(mols, 'aur')})"
-                     + (f" {runout} tak khatam ho jayengi" if runout else " khatam hone wali hain")
+        lines.append((f"{person} ki {len(mols)} regular dawaiyan ({join_human(mols, 'aur')})" if mols
+                      else f"{person} ki regular dawaiyon ka refill")
+                     + (f" {runout} tak khatam ho jayengi" if runout else (" khatam hone wali hain" if mols else " due hai"))
                      + (f" — {days} din baaki." if isinstance(days, int) and days >= 0 else "."))
         lines.append("Wahi dose, wahi pack ready rakh sakte hain.")
         perks = [p for p in (senior, delivery and f"{delivery} (saved address par)") if p]
@@ -697,8 +774,9 @@ def c_refill(f: F) -> dict:
         lines.append("Dispatch ke liye CONFIRM reply karein, ya dose mein koi badlav ho toh bata dijiye.")
     else:
         lines = [f"Hello from {f.name}" + (f", {loc}" if loc else "") + "."]
-        lines.append(f"{name}'s {len(mols)} regular medicines ({join_human(mols)})"
-                     + (f" run out on {runout}" if runout else " are due for refill")
+        lines.append((f"{name}'s {len(mols)} regular medicines ({join_human(mols)})" if mols
+                      else f"{name or 'Your'}{chr(39) + 's' if name else ''} regular medicines")
+                     + (f" run out on {runout}" if runout else " are due for a refill")
                      + (f" — {days} days from now." if isinstance(days, int) and days >= 0 else "."))
         lines.append("Same dose, same pack can be kept ready.")
         perks = [p for p in (senior and f"{senior} applies", delivery and f"{delivery} to your saved address") if p]
@@ -747,13 +825,14 @@ def c_trial(f: F) -> dict:
     trial = f.R.get("trial_date_label")
     opts = f.D.get("slot_labels") or []
     service = next((s for s in ((f.CU or {}).get("relationship") or {}).get("services_received") or []), "trial class")
+    them = name if addr and addr != name else "you"
     lines = [f"Hi {addr or name}, {speak} here 🙏",
-             f"Hope {name} enjoyed the {service}" + (f" on {trial}" if trial else "") + "!"]
+             f"Hope {them} enjoyed the {service}" + (f" on {trial}" if trial else "") + "!"]
     if opts:
         lines.append(f"The next session is {join_human(opts, 'or')}.")
-        lines.append(f"Shall we keep a spot for {name}? Reply YES.")
+        lines.append(f"Shall we keep a spot for {them}? Reply YES.")
     else:
-        lines.append(f"Shall we keep a spot for {name} in the next batch? Reply YES.")
+        lines.append(f"Shall we keep a spot for {them} in the next batch? Reply YES.")
     return _result(" ".join(lines), "binary_yes_no",
                    "Trial follow-up addressed to the parent: trial date, next real session, one yes.", "hold the next session")
 

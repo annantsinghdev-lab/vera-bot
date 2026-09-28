@@ -52,7 +52,27 @@ generic playbook for their scope.
   fluoride", "22 of your customers") — the bot deliberately does not imitate those.
 - `chronic_conditions` on customers are never put in the FactSheet.
 
-## Not in the pasted brief (needs checking in the zip)
-`generate_dataset.py`, `judge_simulator.py`, the expanded file layout and the 30 test-pairs file.
-`scripts/load_dataset.py` and `scripts/make_submission.py` are tolerant of common layouts; confirm
-against the real files.
+## What the official judge_simulator.py actually does
+- Config lives in constants at the top of the file (no env vars) — `scripts/run_judge.py` sets them from `.env`.
+- Scoring dimensions: specificity, category fit, merchant fit, **decision quality**, engagement (0-10 each).
+  Penalties it looks for: fabricated data (−2), internal jargon shown to the merchant (−1).
+- `now` / `delivered_at` / `received_at` are the **wall clock** (`datetime.utcnow()`), not the dataset's
+  April 2026. Most seed triggers are therefore "expired" at request time → see `anchor_now` in DECISIONS.
+- Scenarios: `warmup` (5 categories + first 5 merchants), `phase2_short` (first 3 triggers),
+  `auto_reply_hell` (4 identical auto-replies on **4 different conversation_ids**), `intent_transition`
+  ("Ok lets do it. Whats next?" on an unknown conversation; passes if the reply contains an action word and
+  none of "would you / do you / can you tell / what if / how about"), `hostile` ("Stop messaging me. This is
+  useless spam." → end or apology), `all` (warmup + the three reply scenarios, no scoring),
+  `full_evaluation` (pushes all seed merchants + triggers, ticks in batches of 5, scores every action).
+- It never pushes customer contexts, so customer-scoped triggers are correctly skipped in its runs.
+- Re-running it against a bot that kept state gives 409s and "already sent" skips → run `make reset`
+  first (the wrapper does this automatically).
+
+## What generate_dataset.py produces
+`expanded/{categories,merchants,customers,triggers}/*.json` (one object per file) + `test_pairs.json`
+(`{"pairs": [{test_id, trigger_id, merchant_id, customer_id}]}` — 30 pairs, up to 2 per kind).
+75 of the 100 triggers are generated with **placeholder payloads** (`{"placeholder": true,
+"metric_or_topic": kind}`); generated merchants have no offers/signals/review themes, and generated
+dentists store `owner_first_name` as "Dr. Asha". All handled: placeholders are stripped, templates fall
+back to the merchant's own numbers (weakest/strongest 7-day metric, CTR vs peer, 30-day views/calls),
+the category calendar, or an "ask the merchant" message — never an invented fact.

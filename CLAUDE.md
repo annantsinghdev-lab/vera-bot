@@ -14,8 +14,10 @@ make simulate         # in-process mini-judge: all seed triggers + scripted repl
 make review           # compose every trigger -> out/review.md (read this!)
 make dataset          # generate expanded/ with the official generator
 make load             # push dataset into a running bot (BOT_URL, default localhost)
-make judge            # run the official judge_simulator.py against BOT_URL
-make submission       # build submission.jsonl from expanded/ test pairs
+make reset            # POST /v1/teardown (wipe bot state between runs)
+make judge            # official judge_simulator.py, scenario 'all' (reply flows) — needs a running bot
+make judge-full       # official simulator 'full_evaluation': scores every composed message
+make submission       # build submission.jsonl from expanded/test_pairs.json
 ```
 LLM mode needs `ANTHROPIC_API_KEY` in `.env`. Without it (or with `LLM_DISABLED=1`) every path
 falls back to deterministic templates — the bot still works end to end.
@@ -44,7 +46,9 @@ falls back to deterministic templates — the bot still works end to end.
 ## Invariants — do not break these
 1. **Never send an ungrounded fact.** If a number/name isn't in the FactSheet, it doesn't go in the message. Compute new derived facts in `facts.py`, never in prompts or templates.
 2. **No URLs in bodies** (api-call-examples F.4: −3 per URL; overrides the brief's softer wording).
-3. **Time comes from the request** (`now`, `received_at`, `delivered_at`), never the wall clock. The dataset is anchored at 2026-04-26.
+3. **Time comes from the request** (`now`, `received_at`, `delivered_at`), never the wall clock. The dataset lives
+   in April 2026 but the official simulator sends the real clock — `timeutil.anchor_now` composes an expired
+   trigger as of just before its expiry. Never re-add "skip if expired".
 4. **One uvicorn worker.** State is in-process; SQLite is only a restart mirror.
 5. **Deterministic.** temperature 0 + fact-hash cache; templates are pure functions.
 6. **Budgets.** tick/reply finish in `TICK_BUDGET_S`/`REPLY_BUDGET_S` (8 s) — slow LLM -> template.
@@ -67,10 +71,12 @@ Then `make test` — `tests/test_templates.py` fails if any template prints an u
 - Customer `chronic_conditions` are excluded from the FactSheet (never mention diagnoses).
 
 ## Open items / next steps
-- [ ] Put `generate_dataset.py` + `judge_simulator.py` into `magicpin-ai-challenge/` (not in the pasted brief), run `make dataset`, then `make review DATA=expanded` and read every message.
-- [ ] Check `SPEC_NOTES.md` against the real `judge_simulator.py` request shapes; adjust `load_dataset.py` / `make_submission.py` if its files differ.
-- [ ] Set `ANTHROPIC_API_KEY`, run `make review` again in LLM mode, compare to template mode; tune `prompts.py` on the weakest dimension (bump `PROMPT_VERSION`).
-- [ ] Deploy (docs/DEPLOY.md), then run `make judge BOT_URL=https://...` against the public URL.
+- [ ] Set `ANTHROPIC_API_KEY` in `.env`, run `make review` and `make review DATA=expanded NOW=2026-09-28T00:00:00Z`
+      in LLM mode, and compare with template mode (`docs/SAMPLE_OUTPUTS.md`). Tune `prompts.py` on the weakest
+      dimension (bump `PROMPT_VERSION`).
+- [ ] `make dev` in one terminal, `make judge` and `make judge-full` in another; use `/judge-loop`.
+- [ ] Deploy (docs/DEPLOY.md), then `make judge-full BOT_URL=https://...` against the public URL.
+- [ ] `make submission` → `submission.jsonl` if the portal asks for it.
 
 ## Working style for this repo
 - Run `make test` after every change; keep it green.

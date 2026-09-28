@@ -1,4 +1,4 @@
-.PHONY: install dev dev-stdlib test simulate review dataset load judge submission docker-build docker-run up down logs clean
+.PHONY: install dev dev-stdlib test simulate review dataset load reset judge judge-full submission docker-build docker-run up down logs clean
 
 PY ?= $(shell [ -x .venv/bin/python ] && echo $(CURDIR)/.venv/bin/python || echo python3)
 BOT_URL ?= http://localhost:8080
@@ -25,7 +25,7 @@ simulate:
 	DB_PATH= $(PY) scripts/simulate.py --data $(DATA)
 
 review:
-	$(PY) scripts/review.py --data $(DATA)
+	$(PY) scripts/review.py --data $(DATA) $(if $(NOW),--now $(NOW),)
 	@echo "Open out/review.md"
 
 dataset:
@@ -34,10 +34,17 @@ dataset:
 load:
 	BOT_URL=$(BOT_URL) $(PY) scripts/load_dataset.py --data $(DATA)
 
-# judge_simulator.py reads LLM_PROVIDER / LLM_API_KEY / BOT_URL — if it ignores env vars, set them
-# at the top of the file as the challenge page says.
+reset:
+	curl -s -X POST $(BOT_URL)/v1/teardown; echo
+
+# Official judge simulator via a wrapper that sets its config constants from .env (no file edits).
+# It resets the bot first so re-runs aren't rejected (409) or suppressed as already-sent.
 judge:
-	cd $(CHALLENGE) && BOT_URL=$(BOT_URL) $(PY) judge_simulator.py
+	$(PY) scripts/run_judge.py --url $(BOT_URL) --scenario $(or $(SCENARIO),all)
+
+# Scores every composed message with the judge LLM (the 'all' scenario only checks reply flows)
+judge-full:
+	$(PY) scripts/run_judge.py --url $(BOT_URL) --scenario full_evaluation
 
 submission:
 	$(PY) scripts/make_submission.py --data expanded --out submission.jsonl

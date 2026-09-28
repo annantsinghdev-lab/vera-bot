@@ -50,8 +50,8 @@ def _clean(obj):
 def owner_first_name(merchant: dict) -> str | None:
     ident = merchant.get("identity") or {}
     first = ident.get("owner_first_name")
-    if first:
-        return str(first)
+    if first:  # generated data sometimes stores "Dr. Asha" — keep just the name
+        return re.sub(r"^(?:dr|doctor)\.?\s+", "", str(first).strip(), flags=re.IGNORECASE) or None
     m = re.search(r"\bDr\.?\s+([A-Z][a-z]+)", ident.get("name", ""))
     return m.group(1) if m else None
 
@@ -131,9 +131,14 @@ def _date_from_text(text: str) -> datetime | None:
     return parse_iso(m.group(1)) if m else None
 
 
-def _slot_labels(value) -> list[str]:
+def _slot_labels(value, now: datetime | None = None) -> list[str]:
+    """Human labels for offered slots; slots already in the past are dropped."""
     out = []
     for s in value or []:
+        if isinstance(s, dict) and now is not None and s.get("iso"):
+            dt = parse_iso(s["iso"])
+            if dt and dt < now:
+                continue
         if isinstance(s, dict):
             label = s.get("label")
             if not label and s.get("iso"):
@@ -213,6 +218,15 @@ def category_section(cat: dict, now: datetime, digest_item: dict | None) -> dict
     month = now.astimezone(IST).month
     beats = [f"{b.get('month_range')}: {b.get('note')}" for b in cat.get("seasonal_beats") or []
              if month_in_range(month, b.get("month_range", ""))]
+    upcoming = []  # the next seasonal beats after this month (for event triggers without dates)
+    for step in range(1, 12):
+        m = (month - 1 + step) % 12 + 1
+        for b in cat.get("seasonal_beats") or []:
+            label = f"{b.get('month_range')}: {b.get('note')}"
+            if month_in_range(m, b.get("month_range", "")) and label not in beats and label not in upcoming:
+                upcoming.append(label)
+        if len(upcoming) >= 2:
+            break
     trends = sorted(cat.get("trend_signals") or [], key=lambda t: -(t.get("delta_yoy") or 0))[:3]
     trend_lines = [
         f"'{t.get('query')}' searches {_signed_pct(t.get('delta_yoy'))} YoY"
@@ -235,6 +249,7 @@ def category_section(cat: dict, now: datetime, digest_item: dict | None) -> dict
         "peer_benchmarks": peer_fmt,
         "offer_catalog": [o.get("title") for o in cat.get("offer_catalog") or []],
         "seasonal_now": beats,
+        "seasonal_next": upcoming[:2],
         "top_search_trends": trend_lines,
         "digest_item": digest_item,
         "other_digest_items": other_digest,
@@ -245,8 +260,8 @@ def category_section(cat: dict, now: datetime, digest_item: dict | None) -> dict
 def trigger_section(trg: dict, now: datetime) -> tuple[dict, dict]:
     """Returns (cleaned payload, derived-from-payload)."""
     payload = dict(trg.get("payload") or {})
-    for k in ("merchant_id", "customer_id", "category"):
-        payload.pop(k, None)
+    for k in ("merchant_id", "customer_id", "category", "placeholder", "metric_or_topic"):
+        payload.pop(k, None)  # ids + generator placeholders carry no message-worthy facts
     derived: dict = {}
     for k, v in list(payload.items()):
         if isinstance(v, str) and ("iso" in k or "date" in k or k in ("deadline", "when", "start", "trial_completed")):
@@ -257,7 +272,7 @@ def trigger_section(trg: dict, now: datetime) -> tuple[dict, dict]:
                 diff = days_between(now, dt)
                 derived[f"{name}_days_from_today"] = diff
         elif isinstance(v, list) and v and isinstance(v[0], dict) and ("iso" in v[0] or "label" in v[0]):
-            derived[f"{k}_labels"] = _slot_labels(v)
+            derived[f"{k}_labels"] = _slot_labels(v, now)
         elif isinstance(v, (int, float)) and not isinstance(v, bool) and (
                 k.endswith("_pct") or (("delta" in k or "yoy" in k) and abs(v) <= 5)):
             derived[k.replace("_pct", "")] = _signed_pct(v)
@@ -318,6 +333,16 @@ def derived_section(b: Bundle, now: datetime, payload: dict, pder: dict) -> dict
     agg = m.get("customer_aggregate") or {}
     kind = trg["kind"]
     d: dict = {}
+
+    deltas = {k.replace("_pct", ""): v for k, v in (perf.get("delta_7d") or {}).items()
+              if isinstance(v, (int, float)) and not isinstance(v, bool) and k != "ctr_pct"}
+    if deltas:  # lets perf triggers with empty payloads still name a real metric and delta
+        worst = min(deltas, key=deltas.get)
+        best = max(deltas, key=deltas.get)
+        if deltas[worst] < 0:
+            d["weakest_7d"] = {"metric": worst, "delta": _signed_pct(deltas[worst])}
+        if deltas[best] > 0:
+            d["strongest_7d"] = {"metric": best, "delta": _signed_pct(deltas[best])}
 
     ctr, pctr = perf.get("ctr"), peer.get("avg_ctr")
     if isinstance(ctr, (int, float)) and isinstance(pctr, (int, float)) and pctr:

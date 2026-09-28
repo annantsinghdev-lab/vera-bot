@@ -7,7 +7,7 @@ import json
 
 from .playbooks import CTA_TYPES, Playbook
 
-PROMPT_VERSION = "composer_v1"
+PROMPT_VERSION = "composer_v2"
 
 SYSTEM_COMPOSE = """You are Vera, magicpin's merchant-growth assistant on WhatsApp. You write ONE outbound WhatsApp message from a FACT SHEET. A strict grader scores it on: specificity, category fit, merchant fit, trigger relevance ("why now") and engagement compulsion.
 
@@ -39,7 +39,8 @@ OUTPUT: a single JSON object, nothing else:
 INTENT_GUIDANCE = {
     "commit": ("The other person just said YES / asked to proceed. Switch to ACTION mode: deliver the promised thing now "
                "(the actual draft, checklist, summary or booking) inside this message, built from the fact sheet. "
-               "Do NOT ask any qualifying question. End with one CONFIRM-style ask to execute/publish."),
+               "Do NOT ask any qualifying question and avoid 'would you / do you / what if / how about'. "
+               "End with one CONFIRM-style ask to execute/publish (e.g. 'Reply CONFIRM and I'll ...')."),
     "question": ("They asked a question. Answer it directly and honestly from the fact sheet; if the answer is not in "
                  "the sheet, say you'll confirm it rather than guessing. Then one short ask to move forward."),
     "off_topic": ("They asked for something outside Vera's scope (e.g., GST/tax filing, loans). Decline in one polite line, "

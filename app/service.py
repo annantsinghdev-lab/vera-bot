@@ -19,7 +19,7 @@ from .selector import Selector
 from .state import ConversationState
 from .store import SCOPES, ContextStore, Persist
 from .textutil import split_sentences
-from .timeutil import parse_iso
+from .timeutil import anchor_now, parse_iso
 from .validator import validate
 
 log = logging.getLogger("vera.service")
@@ -129,7 +129,7 @@ class VeraService:
         for tid in affected:
             bundle, _why = self.selector.check(tid, self.clock)
             if bundle is not None:
-                self.composer.prefetch(build_fact_sheet(bundle, self.clock))
+                self.composer.prefetch(build_fact_sheet(bundle, anchor_now(self.clock, bundle.trigger["expires_dt"])))
 
     # ------------------------------------------------------------------ /v1/tick
     async def handle_tick(self, body) -> dict:
@@ -139,8 +139,8 @@ class VeraService:
         deadline = time.monotonic() + self.s.tick_budget_s
         ids = body.get("available_triggers")
         ids = [str(i) for i in ids] if isinstance(ids, list) else []
-        picked, skipped = self.selector.select(ids, now, self.s.max_actions_per_tick)
-        sheets = [build_fact_sheet(b, now) for b in picked]
+        picked, skipped = self.selector.select(ids, now, self.s.max_actions_per_tick, self.s.max_per_audience_per_tick)
+        sheets = [build_fact_sheet(b, anchor_now(now, b.trigger["expires_dt"])) for b in picked]
         comps = await asyncio.gather(*(self.composer.compose(fs, deadline) for fs in sheets), return_exceptions=True)
 
         actions = []

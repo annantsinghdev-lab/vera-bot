@@ -23,7 +23,12 @@ from .state import ConversationState, block_until
 from .templates import (
     F, autoreply_nudge, closing_ack, deliverable, hostile_exit, offtopic_reply, question_reply, slot_confirmation,
 )
+import re
+
 from .textutil import detect_language, normalize_for_compare
+
+# phrases the judge treats as "still qualifying" after a merchant has committed
+QUALIFYING_RE = re.compile(r"\b(would you|do you|can you tell|what if|how about)\b", re.IGNORECASE)
 from .validator import sanitize, validate
 
 LANG_OVERRIDE = {"hinglish": "hinglish", "hi": "hindi_roman"}
@@ -39,6 +44,11 @@ def _wait(seconds: int, rationale: str) -> dict:
 
 def _end(rationale: str) -> dict:
     return {"action": "end", "rationale": rationale}
+
+
+def _audience(conv: dict) -> str:
+    """Key for per-merchant/customer state that spans conversations."""
+    return f"c:{conv.get('customer_id')}" if conv.get("customer_id") else f"m:{conv.get('merchant_id')}"
 
 
 def _with_lang(fs: dict, lang: str) -> dict:
@@ -107,6 +117,7 @@ class ReplyEngine:
         intent = cls["intent"]
         if intent != "auto_reply":
             conv["auto_reply_streak"] = 0
+            self.state.reset_auto_streak(_audience(conv))
 
         bot_turns = len(ConversationState.bot_bodies(conv))
         result = await self._route(conv, fs, cls, intent, role, message, lang, now, deadline)
@@ -141,7 +152,7 @@ class ReplyEngine:
 
         if intent == "auto_reply":
             conv["auto_reply_streak"] = conv.get("auto_reply_streak", 0) + 1
-            streak = conv["auto_reply_streak"]
+            streak = max(conv["auto_reply_streak"], self.state.bump_auto_streak(_audience(conv)))
             if streak == 1:
                 body = autoreply_nudge(_with_lang(fs, lang), next_step)
                 return _send(body, "binary_yes_no", "Detected a WhatsApp Business auto-reply; one short prompt "
@@ -208,7 +219,7 @@ class ReplyEngine:
         if phase == "pitch":
             conv["phase"] = "delivered"
             llm = await self._llm(conv, fs, message, "commit", lang, next_step, deadline)
-            if llm:
+            if llm and not QUALIFYING_RE.search(llm["body"]):  # action mode: no qualifying questions
                 return llm
             out = deliverable(_with_lang(fs, lang), next_step, message)
             return _send(out["body"], out["cta"], out["rationale"])

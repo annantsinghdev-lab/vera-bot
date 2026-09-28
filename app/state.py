@@ -25,8 +25,21 @@ class ConversationState:
         self.suppression: set[str] = set(persist.load("supp").keys())
         self.done_triggers: set[str] = set(persist.load("trgdone").keys())
         self.blocks: dict[str, str] = persist.load("block")  # 'm:<id>' / 'c:<id>' -> until ISO
+        # consecutive auto-replies per merchant/customer across conversations (the judge simulator
+        # replays auto-replies on a fresh conversation_id each turn)
+        self.auto_streaks: dict[str, int] = persist.load("autostreak")
+
+    def bump_auto_streak(self, who: str) -> int:
+        self.auto_streaks[who] = self.auto_streaks.get(who, 0) + 1
+        self.persist.put("autostreak", who, self.auto_streaks[who])
+        return self.auto_streaks[who]
+
+    def reset_auto_streak(self, who: str) -> None:
+        if self.auto_streaks.pop(who, None) is not None:
+            self.persist.delete("autostreak", who)
 
     def wipe(self) -> None:
+        self.auto_streaks.clear()
         self.convs.clear()
         self.suppression.clear()
         self.done_triggers.clear()

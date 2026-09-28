@@ -68,6 +68,7 @@ class Settings:
 
     # Behaviour
     max_actions_per_tick: int = 20
+    max_per_audience_per_tick: int = 3   # FAQ allows several per merchant (one per conversation)
     max_bot_turns: int = 5
     optout_block_days: int = 30
 
@@ -121,6 +122,7 @@ def load_settings() -> Settings:
         tick_budget_s=_float("TICK_BUDGET_S", 8.0),
         reply_budget_s=_float("REPLY_BUDGET_S", 8.0),
         max_actions_per_tick=_int("MAX_ACTIONS_PER_TICK", 20),
+        max_per_audience_per_tick=_int("MAX_PER_AUDIENCE_PER_TICK", 3),
         max_bot_turns=_int("MAX_BOT_TURNS", 5),
         optout_block_days=_int("OPTOUT_BLOCK_DAYS", 30),
         db_path=os.environ.get("DB_PATH", str(ROOT / "data" / "vera.db")),
