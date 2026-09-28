@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -48,15 +49,33 @@ def _int(name: str, default: int) -> int:
         return default
 
 
+GEMINI_OPENAI_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
+GROQ_OPENAI_URL = "https://api.groq.com/openai/v1"
+
+
+def _json_dict(name: str) -> dict:
+    try:
+        val = json.loads(os.environ.get(name) or "{}")
+    except json.JSONDecodeError:
+        return {}
+    return val if isinstance(val, dict) else {}
+
+
 @dataclass
 class Settings:
     # LLM
-    llm_provider: str = "anthropic"            # anthropic | openai | none
+    llm_provider: str = "anthropic"            # anthropic | openai | none  (gemini, groq map to openai)
     anthropic_api_key: str = ""
     openai_api_key: str = ""
+    openai_base_url: str = "https://api.openai.com/v1"  # any OpenAI-compatible API (e.g. NVIDIA)
+    openai_extra_body: dict = field(default_factory=dict)  # {model: {extra request params}}
+    # Extra OpenAI-compatible hosts, addressed per model as "<route>:<model>" (e.g. "groq:qwen/qwen3.8-27b"),
+    # so the fallback model can live on a different provider than the main one.
+    openai_routes: dict = field(default_factory=dict)  # {route: (base_url, api_key)}
     composer_model: str = "claude-sonnet-5"
     fallback_model: str = "claude-haiku-4-5-20251001"
     llm_disabled: bool = False                 # force template-only mode
+    llm_compose: str = "all"                   # proactive messages via LLM: all | unknown (only kinds without a template)
     llm_timeout_s: float = 6.0                 # per LLM call
     llm_concurrency: int = 12
     llm_max_tokens: int = 700
@@ -108,13 +127,26 @@ class Settings:
 def load_settings() -> Settings:
     _load_dotenv(ROOT / ".env")
     members = [m.strip() for m in os.environ.get("TEAM_MEMBERS", "Your Name").split(",") if m.strip()]
+    provider = os.environ.get("LLM_PROVIDER", "anthropic").strip().lower()
+    openai_key = os.environ.get("OPENAI_API_KEY", "")
+    openai_url = os.environ.get("OPENAI_BASE_URL") or "https://api.openai.com/v1"
+    if provider == "gemini":  # Gemini through its OpenAI-compatible endpoint
+        provider, openai_key, openai_url = "openai", os.environ.get("GEMINI_API_KEY", ""), GEMINI_OPENAI_URL
+    elif provider == "groq":  # Groq is OpenAI-compatible too
+        provider, openai_key, openai_url = "openai", os.environ.get("GROQ_API_KEY", ""), GROQ_OPENAI_URL
     return Settings(
-        llm_provider=os.environ.get("LLM_PROVIDER", "anthropic").strip().lower(),
+        llm_provider=provider,
         anthropic_api_key=os.environ.get("ANTHROPIC_API_KEY", ""),
-        openai_api_key=os.environ.get("OPENAI_API_KEY", ""),
+        openai_api_key=openai_key,
+        openai_base_url=openai_url.rstrip("/"),
+        openai_extra_body=_json_dict("OPENAI_EXTRA_BODY"),
+        openai_routes={name: (url, key) for name, url, key in (
+            ("groq", GROQ_OPENAI_URL, os.environ.get("GROQ_API_KEY", "")),
+            ("gemini", GEMINI_OPENAI_URL, os.environ.get("GEMINI_API_KEY", ""))) if key},
         composer_model=os.environ.get("COMPOSER_MODEL", "claude-sonnet-5"),
         fallback_model=os.environ.get("FALLBACK_MODEL", "claude-haiku-4-5-20251001"),
         llm_disabled=_bool("LLM_DISABLED", False),
+        llm_compose=(os.environ.get("LLM_COMPOSE") or "all").strip().lower(),
         llm_timeout_s=_float("LLM_TIMEOUT_S", 6.0),
         llm_concurrency=_int("LLM_CONCURRENCY", 12),
         llm_max_tokens=_int("LLM_MAX_TOKENS", 700),

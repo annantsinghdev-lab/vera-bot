@@ -78,6 +78,15 @@ def _abs_pct(p: str | None) -> str:
     return (p or "").lstrip("+-")
 
 
+CATEGORY_NOUNS = {"dentists": "dental clinics", "salons": "salons", "gyms": "gyms",
+                  "restaurants": "restaurants", "pharmacies": "pharmacies"}
+
+
+def _cat_source(f: F) -> str:
+    """Name category-level data by where it comes from, never by internal field names."""
+    return f"magicpin data for {CATEGORY_NOUNS.get(f.C.get('slug', ''), 'your category')}"
+
+
 def _window(w: str | None) -> str:
     return {"7d": "this week", "1d": "yesterday", "30d": "this month", "14d": "the last two weeks"}.get(
         str(w or ""), f"over {w}" if w else "this week")
@@ -265,8 +274,8 @@ def t_perf_spike(f: F) -> dict:
     metric = humanize_token(f.T.get("metric") or strongest.get("metric") or "calls")
     delta = (f.R.get("delta") or strongest.get("delta") or "").lstrip("+")
     driver = f.R.get("likely_driver_readable") or (humanize_token(f.T["likely_driver"]) if f.T.get("likely_driver") else None)
-    head = (f"{f.sal}, nice — {metric} are up {delta} {_window(f.T.get('window') or '7d')}" if delta
-            else f"{f.sal}, nice — {metric} are climbing {_window(f.T.get('window') or '7d')}")
+    head = (f"{f.sal}, nice — {metric} at {f.name} are up {delta} {_window(f.T.get('window') or '7d')}" if delta
+            else f"{f.sal}, nice — {metric} at {f.name} are climbing {_window(f.T.get('window') or '7d')}")
     lines = [head + (f" (baseline {f.T['vs_baseline']})" if f.T.get("vs_baseline") else "") + "."]
     if driver:
         lines.append(f"The likely driver is your {driver}.")
@@ -283,17 +292,17 @@ def t_seasonal_dip(f: F) -> dict:
     metric = humanize_token(f.T.get("metric", "views"))
     delta = _abs_pct(f.R.get("delta"))
     beat = (f.C.get("seasonal_now") or [None])[0]
-    lines = [f"{f.sal}, {metric} are down {delta} {_window(f.T.get('window'))} — that's the expected seasonal pattern, "
-             "not a problem with your listing."]
+    lines = [f"{f.sal}, {metric} at {f.name} are down {delta} {_window(f.T.get('window'))} — that's the expected "
+             "seasonal pattern, not a problem with your listing."]
     if beat:
-        lines.append(f"Category calendar: {beat.split(': ', 1)[-1]}.")
+        lines.append(f"{_cat_source(f)}, {beat}.")
     seasonal_item = next((d for d in f.C.get("other_digest_items") or [] if d.get("kind") == "seasonal"), None)
     if seasonal_item and seasonal_item.get("actionable"):
         act = _strip_end(seasonal_item['actionable'])
         lines.append(f"{seasonal_item.get('source', 'Category data')} suggests: {act[0].lower() + act[1:]}.")
     members = f.agg("total_active_members")
     if members:
-        lines.append(f"Best use of this window is keeping your {members} members engaged.")
+        lines.append(f"Best use of this window is keeping your {members} active members engaged.")
     lines.append(_pick(f, "Want me to draft a summer attendance challenge for them?",
                        "Unke liye ek summer attendance challenge draft kar doon?"))
     return _result(" ".join(lines), "binary_yes_no",
@@ -407,7 +416,9 @@ def t_dormant(f: F) -> dict:
     hook = max(items, key=score) if items else None
     if not hook:
         return t_generic(f)
-    lines = [f"{f.sal}, one quick thing worth 2 minutes: {_strip_end(hook.get('title'))}"
+    gap = f.T.get("days_since_last_merchant_message")
+    lead = f"it's been {gap} days since we last spoke, so " if isinstance(gap, int) and gap > 0 else ""
+    lines = [f"{f.sal}, {lead}one quick thing worth 2 minutes: {_strip_end(hook.get('title'))}"
              + (f" ({hook['source']})." if hook.get("source") else ".")]
     if hook.get("actionable"):
         act = _strip_end(hook['actionable'])
@@ -449,12 +460,15 @@ def t_festival(f: F) -> dict:
         return _result(" ".join(lines), "binary_yes_no",
                        "Seasonal planning from the category calendar (no specific festival in the payload); early-prep ask.",
                        "draft a seasonal post")
-    lines = [f"{f.sal}, {fest} is {days} days away" + (f" ({label})" if label else "") + "." if isinstance(days, int) and days >= 0
-             else f"{f.sal}, {fest} is coming up."]
+    if f.D.get("days_until_disputed") and label:  # don't print a count that contradicts the trigger
+        lines = [f"{f.sal}, {fest} falls on {label} — time to plan {f.name}'s festive push."]
+    elif isinstance(days, int) and days >= 0:
+        lines = [f"{f.sal}, {fest} is {days} days away" + (f" ({label})" if label else "") + f" — time to plan {f.name}'s festive push."]
+    else:
+        lines = [f"{f.sal}, {fest} is coming up — time to plan {f.name}'s festive push."]
     beats = f.D.get("event_month_seasonal_beats") or []
     if beats:
-        lines.append(("Early, but worth planning: " if isinstance(days, int) and days > 45 else "Category calendar: ")
-                     + beats[0].split(": ", 1)[-1] + ".")
+        lines.append(f"{_cat_source(f)}, {beats[0]}.")
     if offer:
         lines.append(f"Your '{offer}' could anchor a festive package.")
     lines.append(_pick(f, f"Want me to draft a {fest} package post now so it's ready well before the date?",
@@ -545,7 +559,8 @@ def t_curious(f: F) -> dict:
     guess = re.search(r"'([^']+)'", trend).group(1) if trend and "'" in trend else None
     lines = [f"{'Hi ' if not f.sal.startswith('Dr.') else ''}{f.sal}, quick one — which service is getting asked about most at {f.name} this week?"]
     if guess:
-        lines.append(f"My guess from local searches is '{guess}' ({trend.split(' searches ', 1)[-1].split(' YoY')[0]} YoY).")
+        lines.append(f"{_cat_source(f)[0].upper() + _cat_source(f)[1:]} shows '{guess}' searches "
+                     f"{trend.split(' searches ', 1)[-1].split(' YoY')[0]} YoY — is that what you're seeing too?")
     lines.append(_pick(f, "Tell me and I'll turn it into a Google post plus a ready WhatsApp reply for price questions.",
                        "Bata dijiye, main use Google post aur price questions ke liye ready WhatsApp reply bana dungi."))
     return _result(" ".join(lines), "open_ended",
@@ -752,6 +767,10 @@ def c_recall(f: F) -> dict:
 
 
 def c_refill(f: F) -> dict:
+    slug = f.C.get("slug")
+    if slug and slug != "pharmacies" and not f.T.get("molecule_list"):
+        # only a pharmacy dispatches medicine refills; elsewhere a "regular follow-up due" is a check-up recall
+        return c_recall(f) if slug == "dentists" else c_generic(f)
     name, addr, speak = _cust(f)
     mols = f.T.get("molecule_list") or []
     runout = f.R.get("stock_runs_out_label")
@@ -799,7 +818,10 @@ def c_lapsed(f: F) -> dict:
     unit = "session" if slug == "gyms" else "visit"
     gap_en = f"about {months} months" if months and (not weeks or weeks > 12) else f"about {weeks} weeks" if weeks else None
     gap_hi = f"lagbhag {months} mahine" if months and (not weeks or weeks > 12) else f"lagbhag {weeks} hafte" if weeks else None
-    hold_en = {"restaurants": "reserve a table", "gyms": "hold a spot"}.get(slug, "hold a slot")
+    hold_en = {"restaurants": "reserve a table", "gyms": "hold a spot",
+               "pharmacies": "keep your regular order ready"}.get(slug, "hold a slot")
+    hold_hi = {"restaurants": "ek table reserve kar dein", "gyms": "ek spot rakh dein",
+               "pharmacies": "regular order ready rakh dein"}.get(slug, "ek slot rakh dein")
     when = f" for {cap_days(pref)}" if pref else ""
     if f.lang == "hinglish":
         lines = [f"Hi {addr or name} 👋 {speak} se.",
@@ -807,7 +829,7 @@ def c_lapsed(f: F) -> dict:
                   else "Kaafi time ho gaya — koi baat nahi, sabke saath hota hai.")]
         if offer:
             lines.append(f"Hamara '{offer}' offer abhi live hai" + (f" — {focus} goal pe wapas aane ka easy tareeka." if focus else "."))
-        lines.append(f"Is hafte aapke liye{when} ek slot rakh dein? YES reply karein — koi commitment nahi.")
+        lines.append(f"Is hafte aapke liye{when} {hold_hi}? YES reply karein — koi commitment nahi.")
     else:
         lines = [f"Hi {addr or name} 👋 {speak} here.",
                  (f"It's been {gap_en} since your last {unit} — happens to everyone, no pressure." if gap_en
@@ -927,6 +949,12 @@ CUSTOMER_TEMPLATES = {
     "trial_followup": c_trial, "wedding_package_followup": c_wedding,
     "appointment_tomorrow": c_appointment, "unplanned_slot_open": c_slot_open,
 }
+
+
+def has_template(fs: dict) -> bool:
+    """True when this trigger kind has a hand-written template (not the generic fallback)."""
+    f = F(fs)
+    return f.kind in (CUSTOMER_TEMPLATES if f.CU is not None else MERCHANT_TEMPLATES)
 
 
 def compose_template(fs: dict) -> dict:
@@ -1113,21 +1141,26 @@ def offtopic_reply(fs: dict, message: str, next_step: str | None) -> str:
            "your bank" if re.search(r"loan|emi|credit card|bank", low) else "a specialist")
     step = next_step or "continue where we left off"
     return _pick(f, f"That one's outside what I can help with — {who} is the right person for it. Coming back to our thread: shall I {step}?",
-                 f"Yeh mere scope se bahar hai — iske liye {who} best rahenge. Wapas apne topic pe: kya main {step}?")
+                 f"Yeh mere scope se bahar hai — iske liye {who} best rahenge. Wapas apne topic pe: {_hi_ask(step)}")
+
+
+def _hi_ask(step: str, start: bool = False) -> str:
+    """Steps are English verb phrases; set them off instead of splicing them into Hindi grammar."""
+    return f"{'K' if start else 'k'}ya main ye kar doon: {step}? Bas YES bhej dijiye."
 
 
 def question_reply(fs: dict, message: str, next_step: str | None) -> str:
     f = F(fs)
     step = next_step or "take the next step"
     low = message.lower()
-    if re.search(r"how long|how much time|kitna time|kitni der|time lagega|takes", low):
+    if re.search(r"how long|how much time|how many days|kitna time|kitni der|kitne din|time lagega|kab tak|takes", low):
         return _pick(f, f"Just a couple of minutes from you — I do the drafting and you only approve. Shall I {step}?",
-                     f"Aapka bas 2 minute lagega — drafting main karungi, aap sirf approve karein. Kya main {step}?")
+                     f"Aapka bas 2 minute lagega — drafting main karungi, aap sirf approve karein. {_hi_ask(step, start=True)}")
     if re.search(r"who are you|what is this|kaun|who is this", low):
         return _pick(f, f"I'm Vera, magicpin's assistant helping {f.name} get more customers. Shall I {step}?",
-                     f"Main Vera hoon, magicpin ki assistant — {f.name} ke growth mein madad karti hoon. Kya main {step}?")
+                     f"Main Vera hoon, magicpin ki assistant — {f.name} ke growth mein madad karti hoon. {_hi_ask(step, start=True)}")
     return _pick(f, f"Good question — I'll confirm the exact details and come back to you on that. Meanwhile, shall I {step}?",
-                 f"Accha sawaal — exact details confirm karke batati hoon. Tab tak, kya main {step}?")
+                 f"Accha sawaal — exact details confirm karke batati hoon. Tab tak, {_hi_ask(step)}")
 
 
 def hostile_exit(fs: dict) -> str:

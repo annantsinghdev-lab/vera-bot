@@ -394,6 +394,7 @@ def derived_section(b: Bundle, now: datetime, payload: dict, pder: dict) -> dict
                     d["event_month_seasonal_beats"] = beats
     if "days_until" in payload and "days_until_event" in d and abs(int(payload["days_until"]) - d["days_until_event"]) > 1:
         payload.pop("days_until")  # stale counter; the computed value wins
+        d["days_until_disputed"] = True  # ...but templates avoid printing a count the reader may contradict
 
     # offer validity windows ("(Tue-Thu)") matter for event judgment
     for title in (merchant_section(m, cat.get("slug", "")).get("active_offers") or []):

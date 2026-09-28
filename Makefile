@@ -1,6 +1,6 @@
 .PHONY: install dev dev-stdlib test simulate review dataset load reset judge judge-full submission docker-build docker-run up down logs clean
 
-PY ?= $(shell [ -x .venv/bin/python ] && echo $(CURDIR)/.venv/bin/python || echo python3)
+PY ?= $(shell [ -x .venv/bin/python ] && echo .venv/bin/python || echo python3)
 BOT_URL ?= http://localhost:8080
 DATA ?= magicpin-ai-challenge/dataset
 CHALLENGE := magicpin-ai-challenge

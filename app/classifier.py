@@ -50,6 +50,22 @@ def _norm(s: str) -> str:
     return normalize_for_compare(s)
 
 
+# "send it to my nephew instead" / "my manager handles that" is a hand-off, not a yes.
+REDIRECT = re.compile(
+    r"\b(instead|(send|forward|share) (it|this|that|them)? ?to (my|our|him|her)|"
+    r"(my|our) (son|daughter|nephew|niece|brother|sister|wife|husband|manager|staff|partner|accountant|cousin)"
+    r" (handles|manages|looks after|takes care))\b", re.I)
+
+
+AT_US = re.compile(r"\b(you|u|ur|your|tum|tu|aap|stop|keep|why do|kyun)\b", re.I)
+
+
+def _concern_question(msg: str) -> bool:
+    """'Won't it feel like spam to my regulars?' is a worry to answer, not an attack; a hostile word
+    inside a question counts as hostility only when it's aimed at us ('why do you keep spamming me?')."""
+    return "?" in msg and not AT_US.search(msg)
+
+
 def classify(message: str, *, from_role: str = "merchant", prior_inbound: list[str] | None = None,
              slot_labels: list[str] | None = None) -> dict:
     """Returns {'intent': str, ...details}."""
@@ -60,7 +76,7 @@ def classify(message: str, *, from_role: str = "merchant", prior_inbound: list[s
 
     if OPT_OUT.search(msg):
         return {"intent": "opt_out"}
-    if HOSTILE.search(msg):
+    if HOSTILE.search(msg) and not _concern_question(msg):
         return {"intent": "hostile", "also_off_topic": bool(OFF_TOPIC.search(msg))}
 
     # Auto-reply: canned phrasing, or the exact same text as an earlier inbound message.
@@ -81,7 +97,7 @@ def classify(message: str, *, from_role: str = "merchant", prior_inbound: list[s
 
     if NEGATIVE.match(msg):
         return {"intent": "negative"}
-    if COMMIT.search(msg) and not DEFER.search(msg):
+    if COMMIT.search(msg) and not DEFER.search(msg) and not REDIRECT.search(msg):
         return {"intent": "commit"}
     if OFF_TOPIC.search(msg):
         return {"intent": "off_topic"}

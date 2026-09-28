@@ -14,7 +14,7 @@ from .facts import fact_hash
 from .llm import LLMClient, LLMError
 from .playbooks import CTA_TYPES, playbook_for
 from .prompts import PROMPT_VERSION, SYSTEM_COMPOSE, SYSTEM_REPLY, build_compose_user, build_repair, build_reply_user
-from .templates import compose_template
+from .templates import compose_template, has_template
 from .validator import sanitize, validate
 
 log = logging.getLogger("vera.composer")
@@ -51,9 +51,14 @@ class Composer:
         out.update({"model": "template", "prompt_version": PROMPT_VERSION})
         return out
 
+    def _use_llm(self, fs: dict) -> bool:
+        """LLM_COMPOSE=unknown keeps hand-written templates for the kinds they cover (they score higher)
+        and spends the LLM only on kinds that would otherwise get the generic template."""
+        return self.llm.enabled and not (self.s.llm_compose == "unknown" and has_template(fs))
+
     def prefetch(self, fs: dict) -> None:
         """Start an LLM composition in the background (called when context arrives)."""
-        if not self.llm.enabled:
+        if not self._use_llm(fs):
             return
         key = fact_hash(fs, PROMPT_VERSION)
         if key in self.cache or key in self.inflight:
@@ -62,7 +67,7 @@ class Composer:
 
     async def compose(self, fs: dict, deadline: float) -> dict:
         tmpl = self.template(fs)
-        if not self.llm.enabled:
+        if not self._use_llm(fs):
             self.stats["template"] += 1
             return tmpl
         key = fact_hash(fs, PROMPT_VERSION)

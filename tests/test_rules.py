@@ -56,6 +56,12 @@ class Classifier(unittest.TestCase):
         ("No", "negative"),
         ("How much will it cost?", "question"),
         ("thanks", "ack"),
+        # a worry about customers is a question, not hostility; hostility aimed at us still is
+        ("kitne din lagenge isme? aur regulars ko spam jaisa toh nahi lagega?", "question"),
+        ("Will my customers find this annoying?", "question"),
+        ("why do you keep spamming me??", "hostile"),
+        # handing the task to someone else is not a yes
+        ("My nephew handles our Google page, can you send it to him instead?", "question"),
     ]
 
     def test_cases(self):

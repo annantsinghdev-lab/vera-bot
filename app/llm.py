@@ -42,7 +42,7 @@ def extract_json(text: str) -> dict:
                 return obj
         except json.JSONDecodeError:
             pass
-    raise LLMError("model did not return a JSON object")
+    raise LLMError(f"model did not return a JSON object: {text[:160]!r}")
 
 
 class LLMClient:
@@ -50,6 +50,7 @@ class LLMClient:
         self.s = settings
         self._sem: asyncio.Semaphore | None = None
         self._no_temperature: set[str] = set()
+        self._no_json_mode: set[str] = set()
         self.stats = {"calls": 0, "errors": 0, "timeouts": 0, "total_latency_s": 0.0}
 
     @property
@@ -87,6 +88,7 @@ class LLMClient:
         return self._call_anthropic(system, messages, model, timeout)
 
     def _post(self, url: str, headers: dict, body: dict, timeout: float) -> dict:
+        headers = {"User-Agent": "vera-bot/1.0", **headers}  # some hosts reject urllib's default agent
         req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), headers=headers, method="POST")
         try:
             with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -117,22 +119,42 @@ class LLMClient:
             raise LLMError("empty completion")
         return "".join(parts)
 
+    def _route(self, model: str) -> tuple[str, str, str]:
+        """'groq:qwen/qwen3.8-27b' -> (Groq URL, Groq key, 'qwen/qwen3.8-27b'); unprefixed -> the main host."""
+        route, sep, bare = model.partition(":")
+        if sep and route in self.s.openai_routes:
+            url, key = self.s.openai_routes[route]
+            return url, key, bare
+        return self.s.openai_base_url, self.s.openai_api_key, model
+
     def _call_openai(self, system: str, messages: list[dict], model: str, timeout: float) -> str:
-        headers = {"Authorization": f"Bearer {self.s.openai_api_key}", "content-type": "application/json"}
+        base_url, api_key, model = self._route(model)
+        headers = {"Authorization": f"Bearer {api_key}", "content-type": "application/json"}
         body = {"model": model, "messages": [{"role": "system", "content": system}] + messages,
-                "response_format": {"type": "json_object"}, "max_tokens": self.s.llm_max_tokens}
+                "max_tokens": self.s.llm_max_tokens}
+        if model not in self._no_json_mode:
+            body["response_format"] = {"type": "json_object"}
         if model not in self._no_temperature:
             body["temperature"] = 0
-        try:
-            data = self._post("https://api.openai.com/v1/chat/completions", headers, body, timeout)
-        except LLMError as e:
-            if "temperature" in str(e) and "temperature" in body:
-                self._no_temperature.add(model)
-                body.pop("temperature")
-                data = self._post("https://api.openai.com/v1/chat/completions", headers, body, timeout)
-            else:
-                raise
+        body.update(self.s.openai_extra_body.get(model) or {})  # e.g. turn off reasoning on NVIDIA models
+        url = f"{base_url}/chat/completions"
+        # OpenAI-compatible hosts differ in what they accept; drop the offending param once and retry.
+        for _ in range(3):
+            try:
+                data = self._post(url, headers, body, timeout)
+                break
+            except LLMError as e:
+                if "temperature" in str(e) and "temperature" in body:
+                    self._no_temperature.add(model)
+                    body.pop("temperature")
+                elif "response_format" in str(e) and "response_format" in body:
+                    self._no_json_mode.add(model)
+                    body.pop("response_format")
+                else:
+                    raise
+        else:
+            raise LLMError("OpenAI-compatible API rejected the request")
         try:
             return data["choices"][0]["message"]["content"]
-        except (KeyError, IndexError):
+        except (KeyError, IndexError, TypeError):
             raise LLMError("unexpected OpenAI response shape") from None

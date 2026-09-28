@@ -19,8 +19,10 @@ make judge            # official judge_simulator.py, scenario 'all' (reply flows
 make judge-full       # official simulator 'full_evaluation': scores every composed message
 make submission       # build submission.jsonl from expanded/test_pairs.json
 ```
-LLM mode needs `ANTHROPIC_API_KEY` in `.env`. Without it (or with `LLM_DISABLED=1`) every path
-falls back to deterministic templates — the bot still works end to end.
+LLM mode needs a provider key in `.env` (current setup: NVIDIA via `OPENAI_API_KEY` + `OPENAI_BASE_URL`,
+Groq fallback via `GROQ_API_KEY` and `FALLBACK_MODEL=groq:<model>`). `LLM_COMPOSE=unknown` keeps first messages
+on templates and uses the LLM for replies and template-less kinds. Without a key (or with `LLM_DISABLED=1`)
+every path falls back to deterministic templates — the bot still works end to end.
 
 ## Architecture (request -> response)
 ```

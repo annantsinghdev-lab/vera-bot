@@ -4,42 +4,46 @@ A stateful HTTP bot that decides **whether** to message a merchant (or their cus
 say, and **how** to carry the conversation — grounded only in the context it was given.
 
 ## Approach
-**Code decides, the LLM writes.** Every decision that can be wrong in a costly way is deterministic:
+**Code decides; templates and an LLM write, each where it is stronger.** Every decision that can be
+wrong in a costly way is deterministic:
 
 1. **Selector (restraint).** Skips expired, already-sent, opted-out, context-missing and no-consent
-   triggers; one message per merchant (or customer) per tick; ranks by urgency then expiry.
+   triggers; caps messages per merchant (or customer) per tick; ranks by urgency, then expiry.
 2. **FactSheet (grounding).** For each trigger the bot builds a compact sheet of only the relevant
    facts and computes every derived number in code — days to a deadline, CTR vs peer, price gap to a
-   competitor, bulk tiers from the merchant's own price, weekday of a match. Stale counters in payloads
-   are recomputed from dates.
-3. **Composer.** An LLM (Claude Sonnet 5, temperature 0) writes one message from the sheet, guided by
-   a per-kind playbook (≈30 kinds + a generic fallback). Output is validated: **every number must
-   exist in the sheet**, no URLs, no taboo words, single ask, no repeats. One repair round, then a
-   fallback model, then a deterministic template. Results are cached by a hash of the sheet, so the
-   same input always yields the same message, and composition starts in the background the moment a
-   trigger arrives (so ticks stay fast).
-4. **Reply engine.** Rule-based intent routing for the replay scenarios: auto-reply ladder (one nudge
-   → wait 24h → exit), "yes / let's do it" switches straight to delivering the draft (never another
-   qualifying question), opt-out/hostile → graceful exit + 30-day suppression, off-topic → one-line
-   decline and back to the thread, per-turn language following (Hinglish in, Hinglish out).
+   competitor, bulk tiers from the merchant's own price. A validator rejects any message containing a
+   number that is not in the sheet, any URL, taboo word, or repeat.
+3. **First messages: hand-written templates** for all 24 trigger kinds (merchant- and customer-facing),
+   each built around one lever (loss aversion, curiosity, social proof, effort externalization) and
+   one low-friction ask. Sources are named in plain words; the business is named up front.
+4. **Replies and unseen situations: LLM.** Open-ended merchant replies (questions, doubts, hand-offs to
+   someone else, Hinglish) and trigger kinds without a template are written by an LLM from the same
+   FactSheet, then validated; if it fails, a template answers.
+5. **Conversation rules.** Auto-reply ladder (one nudge → wait 24h → exit); "yes, let's do it" goes
+   straight to delivering the draft; opt-out/hostility → graceful exit + 30-day suppression; off-topic →
+   one-line decline, back to the thread; reply in the language the merchant just used.
 
 ## Model choice
-Claude Sonnet 5 for composition (voice quality, natural Hinglish, reliable JSON), Claude Haiku 4.5
-as the latency/availability fallback. Both are env-configurable (OpenAI also supported). Without a
-key the bot runs entirely on templates — still grounded, just less fluent.
+Chain: **Nemotron-3 Super 120B** (NVIDIA API, reasoning off, ~2–4 s) → **Qwen 3.8 27B** (Groq, <1 s,
+taken over when NVIDIA is slow or overloaded) → deterministic template. Temperature 0 throughout.
+Any OpenAI-compatible host (OpenAI, Gemini, Groq, NVIDIA) or Anthropic is one `.env` change.
 
 ## Tradeoffs
-- Precision over creativity: a claim that can't be traced to the context is dropped, even if it
-  would read better. Some templates are plainer than the best LLM output for that reason.
-- Proactive sends are English for merchants (case studies score these highest); Hinglish/Hindi is used
-  for customers whose preference says so and whenever a merchant replies in Hinglish.
-- Consent is enforced leniently (opt-in present and reminders not disabled) rather than by exact scope
-  matching, to avoid silently dropping valid judge scenarios.
+- **Templates over LLM for first messages — measured, not assumed.** On the local judge, templates
+  scored 38/50 against 33–34 for the available LLMs, which drifted off-voice and were more often
+  stopped by the validator. The LLM is used where templates are weakest: free-form replies.
+- **Precision over creativity:** a claim that can't be traced to the context is dropped, even if it
+  would read better.
+- **Latency over polish:** every tick and reply has a budget well under the 30 s limit; a slow model
+  falls back instead of timing out, so the bot never goes silent.
+- Merchant messages are in English unless the merchant writes Hinglish; customer messages follow
+  `language_pref`. Consent is enforced leniently (opt-in present, reminders not disabled).
 - State is in-process with a SQLite mirror: simple and fast, but it means exactly one worker.
 
 ## What would help most
-Real open-slot calendars per merchant, per-customer consent scopes mapped to trigger kinds, and a
-`last_messaged_at` per merchant so cadence (3-5 touches/week) could be planned across triggers.
+Real open-slot calendars per merchant, appointment details on reminder triggers (several test pairs
+carry only a placeholder, so the reminder can't name a time), per-customer consent scopes mapped to
+trigger kinds, and a `last_messaged_at` per merchant to plan cadence across triggers.
 
 ---
 Run it: `make install && make test && make dev` · Developer guide: `CLAUDE.md` · Deploy: `docs/DEPLOY.md`

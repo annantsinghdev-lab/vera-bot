@@ -114,5 +114,20 @@ class LLMPath(unittest.TestCase):
         self.assertEqual(json.dumps(a, sort_keys=True), json.dumps(b, sort_keys=True))
 
 
+
+class ProviderRouting(unittest.TestCase):
+    """A '<route>:<model>' fallback goes to that host with its own key; plain names use the main host."""
+
+    def test_route_prefix(self):
+        from app.llm import LLMClient
+        from tests.helpers import settings
+        client = LLMClient(settings(openai_base_url="https://main.example/v1", openai_api_key="main-key",
+                                    openai_routes={"groq": ("https://groq.example/v1", "groq-key")}))
+        self.assertEqual(client._route("groq:qwen/qwen3.8-27b"), ("https://groq.example/v1", "groq-key", "qwen/qwen3.8-27b"))
+        self.assertEqual(client._route("nvidia/nemotron"), ("https://main.example/v1", "main-key", "nvidia/nemotron"))
+        # an unknown prefix is part of the model name (e.g. OpenRouter's ':free' suffix style)
+        self.assertEqual(client._route("gemini:x")[1], "main-key")
+
+
 if __name__ == "__main__":
     unittest.main()

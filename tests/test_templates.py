@@ -54,7 +54,11 @@ class TemplateGrounding(unittest.TestCase):
         fs = build_fact_sheet(bundle, parse_iso("2026-10-01T10:00:00Z"))
         self.assertEqual(fs["derived"]["days_until_event"], 30)
         self.assertNotIn("days_until", fs["trigger"]["payload"])
-        self.assertIn("30 days", compose_template(fs)["body"])
+        body = compose_template(fs)["body"]
+        # the trigger's own counter (188) is stale, so neither count is printed; the date is
+        self.assertNotIn("188", body)
+        self.assertNotIn("30 days", body)
+        self.assertIn("31 Oct", body)
 
 
 if __name__ == "__main__":
