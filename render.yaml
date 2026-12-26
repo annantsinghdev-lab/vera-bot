@@ -1,0 +1,32 @@
+# Render Blueprint: https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: vera-bot
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: deploy
+    healthCheckPath: /v1/healthz
+    envVars:
+      - key: GROQ_API_KEY
+        sync: false  # secret: entered in the Render dashboard
+      - key: TEAM_NAME
+        value: Annant Kumar Singh
+      - key: TEAM_MEMBERS
+        value: Annant Kumar Singh
+      - key: LLM_PROVIDER
+        value: groq
+      - key: COMPOSER_MODEL
+        value: qwen/qwen3.8-27b
+      - key: FALLBACK_MODEL
+        value: openai/gpt-oss-20b
+      - key: OPENAI_EXTRA_BODY
+        value: '{"qwen/qwen3.8-27b":{"reasoning_effort":"none"},"openai/gpt-oss-20b":{"reasoning_effort":"low"}}'
+      - key: LLM_COMPOSE
+        value: unknown
+      - key: LLM_TIMEOUT_S
+        value: "12"
+      - key: TICK_BUDGET_S
+        value: "20"
+      - key: REPLY_BUDGET_S
+        value: "15"

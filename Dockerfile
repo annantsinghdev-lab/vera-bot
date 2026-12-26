@@ -9,6 +9,8 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir fastapi "uvicorn[standard]"
 
 COPY app ./app
+COPY ui ./ui
+COPY magicpin-ai-challenge/dataset ./magicpin-ai-challenge/dataset
 COPY bot.py conversation_handlers.py ./
 RUN mkdir -p /srv/data
 

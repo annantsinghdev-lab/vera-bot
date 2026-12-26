@@ -13,6 +13,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from .config import load_settings
+from .demo import build_router
 from .service import VeraService
 
 settings = load_settings()
@@ -64,10 +65,7 @@ async def teardown():
     return service.teardown()
 
 
-@app.get("/")
-async def root():
-    return {"service": "vera", "status": "ok", "endpoints": ["/v1/healthz", "/v1/metadata", "/v1/context",
-                                                              "/v1/tick", "/v1/reply", "/v1/teardown"]}
+app.include_router(build_router(settings))  # browser demo at /, isolated from the /v1 state
 
 
 if settings.debug_endpoints:

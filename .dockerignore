@@ -1,4 +1,6 @@
 .env
+.env.*
+render.env
 .venv
 .git
 __pycache__
@@ -8,6 +10,7 @@ expanded
 tests
 docs
 scripts
-magicpin-ai-challenge
+magicpin-ai-challenge/*
+!magicpin-ai-challenge/dataset
 .vscode
 .claude

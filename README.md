@@ -24,8 +24,8 @@ wrong in a costly way is deterministic:
    one-line decline, back to the thread; reply in the language the merchant just used.
 
 ## Model choice
-Chain: **Nemotron-3 Super 120B** (NVIDIA API, reasoning off, ~2–4 s) → **Qwen 3.8 27B** (Groq, <1 s,
-taken over when NVIDIA is slow or overloaded) → deterministic template. Temperature 0 throughout.
+Chain: **Qwen 3.8 27B** (Groq, reasoning off, <1 s) → **GPT-OSS 20B** (Groq) → deterministic template.
+Temperature 0 throughout. (The original main model, Nemotron-3 Super on NVIDIA, was retired in October 2026.)
 Any OpenAI-compatible host (OpenAI, Gemini, Groq, NVIDIA) or Anthropic is one `.env` change.
 
 ## Tradeoffs
@@ -46,4 +46,6 @@ carry only a placeholder, so the reminder can't name a time), per-customer conse
 trigger kinds, and a `last_messaged_at` per merchant to plan cadence across triggers.
 
 ---
+Demo: run it and open `/` for a page where you can load the sample data and reply to Vera.
+
 Run it: `make install && make test && make dev` · Developer guide: `CLAUDE.md` · Deploy: `docs/DEPLOY.md`

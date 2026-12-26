@@ -30,6 +30,11 @@ Deploy the repo with its Dockerfile. Requirements:
 - Health check path: `/v1/healthz`. The container honours `$PORT`.
 - Instances/replicas: exactly **1**.
 
+### Render demo
+`render.yaml` deploys the bot and its demo page (`/`) on Render's free plan. The only secret it asks
+for is `GROQ_API_KEY`. The free plan sleeps when idle and loses state on restart, which is fine for
+the demo but not for judging. Demo visitors each get their own in-memory bot, separate from `/v1/*`.
+
 ## Avoid
 - Free tiers that sleep when idle; ngrok (URL changes / laptop sleeps); serverless platforms
   (Vercel, Lambda, Cloud Run with scale-to-zero) — they're stateless and would lose contexts.
